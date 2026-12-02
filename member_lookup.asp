@@ -1,7 +1,7 @@
 <%
 Option Explicit
 
-Dim conn, rs, sql, memberId, searchName, statusFilter
+Dim conn, rs, cmd, memberId, searchName, statusFilter
 memberId = Request.QueryString("id")
 searchName = Request.Form("member_name")
 statusFilter = Request.Cookies("last_status")
@@ -10,11 +10,20 @@ Set conn = Server.CreateObject("ADODB.Connection")
 conn.Open Application("ConnString")
 
 If Len(memberId) > 0 Then
-    sql = "SELECT MemberID, FullName, SSN_Last4, PlanType, Notes FROM Members WHERE MemberID = " & memberId
-    Set rs = conn.Execute(sql)
+    Set cmd = Server.CreateObject("ADODB.Command")
+    cmd.ActiveConnection = conn
+    cmd.CommandType = 1 ' adCmdText
+    cmd.CommandText = "SELECT MemberID, FullName, SSN_Last4, PlanType, Notes FROM Members WHERE MemberID = ?"
+    cmd.Parameters.Append cmd.CreateParameter("@MemberID", 3, 1, , memberId) ' adInteger, adParamInput
+    Set rs = cmd.Execute
 Else
-    sql = "EXEC dbo.usp_SearchMemberClaims @SearchName = '" & searchName & "', @Status = '" & statusFilter & "'"
-    Set rs = conn.Execute(sql)
+    Set cmd = Server.CreateObject("ADODB.Command")
+    cmd.ActiveConnection = conn
+    cmd.CommandType = 1 ' adCmdText
+    cmd.CommandText = "EXEC dbo.usp_SearchMemberClaims @SearchName = ?, @Status = ?"
+    cmd.Parameters.Append cmd.CreateParameter("@SearchName", 202, 1, 100, searchName) ' adVarWChar, adParamInput
+    cmd.Parameters.Append cmd.CreateParameter("@Status",     202, 1,  20, statusFilter) ' adVarWChar, adParamInput
+    Set rs = cmd.Execute
 End If
 %>
 <!DOCTYPE html>
@@ -23,8 +32,8 @@ End If
     <title>Member Lookup</title>
 </head>
 <body>
-    <h2>Search Results for: <%= searchName %></h2>
-    <div id="filter-banner" data-status="<%= statusFilter %>"></div>
+    <h2>Search Results for: <%= Server.HTMLEncode(searchName & "") %></h2>
+    <div id="filter-banner" data-status="<%= Server.HTMLEncode(statusFilter & "") %>"></div>
 
     <% If Not rs.EOF Then %>
         <table border="1">
@@ -37,11 +46,11 @@ End If
             </tr>
             <% Do While Not rs.EOF %>
             <tr>
-                <td><%= rs("MemberID") %></td>
-                <td><a href="profile.asp?id=<%= rs("MemberID") %>"><%= rs("FullName") %></a></td>
-                <td><%= rs("SSN_Last4") %></td>
-                <td><%= rs("PlanType") %></td>
-                <td><%= rs("Notes") %></td>
+                <td><%= Server.HTMLEncode(rs("MemberID") & "") %></td>
+                <td><a href="profile.asp?id=<%= Server.HTMLEncode(rs("MemberID") & "") %>"><%= Server.HTMLEncode(rs("FullName") & "") %></a></td>
+                <td><%= Server.HTMLEncode(rs("SSN_Last4") & "") %></td>
+                <td><%= Server.HTMLEncode(rs("PlanType") & "") %></td>
+                <td><%= Server.HTMLEncode(rs("Notes") & "") %></td>
             </tr>
             <%
                 rs.MoveNext
@@ -49,11 +58,12 @@ End If
             %>
         </table>
     <% Else %>
-        <p>No records found for ID <%= memberId %>.</p>
+        <p>No records found for ID <%= Server.HTMLEncode(memberId & "") %>.</p>
     <% End If %>
 
+    <div id="last-search-data" data-value="<%= Server.HTMLEncode(searchName & "") %>"></div>
     <script>
-        var lastSearch = "<%= searchName %>";
+        var lastSearch = document.getElementById("last-search-data").getAttribute("data-value");
         console.log("Searched for:", lastSearch);
     </script>
 </body>
@@ -63,6 +73,7 @@ If IsObject(rs) Then
     If rs.State = 1 Then rs.Close
     Set rs = Nothing
 End If
+If IsObject(cmd) Then Set cmd = Nothing
 If IsObject(conn) Then
     If conn.State = 1 Then conn.Close
     Set conn = Nothing
